@@ -1,0 +1,402 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>PDF P2P — Invia/ ricevi 1 PDF alla volta</title>
+<style>
+  :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa4b2;--accent:#60a5fa;--good:#34d399}
+  html,body{height:100%;margin:0;font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;background:linear-gradient(180deg,#071023 0%, #081428 100%);color:#e6eef6}
+  .wrap{max-width:980px;margin:28px auto;padding:20px;gap:18px;display:grid;grid-template-columns:1fr;align-items:start}
+  header{display:flex;gap:12px;align-items:center}
+  h1{margin:0;font-size:20px}
+  p.lead{margin:0;color:var(--muted);font-size:13px}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:16px;border-radius:12px;box-shadow:0 6px 18px rgba(2,6,23,0.6);border:1px solid rgba(255,255,255,0.03)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  label{display:block;font-size:13px;color:var(--muted);margin-bottom:6px}
+  textarea, input[type="text"]{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit;font-family:monospace}
+  textarea{height:120px;resize:vertical}
+  .btn{display:inline-block;padding:8px 12px;border-radius:10px;background:linear-gradient(90deg,var(--accent),#3b82f6);color:#042331;border:none;cursor:pointer;font-weight:600}
+  .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);font-weight:600}
+  .row{display:flex;gap:8px;flex-wrap:wrap}
+  .drop{border:2px dashed rgba(255,255,255,0.04);padding:18px;border-radius:10px;text-align:center;cursor:pointer}
+  .muted{color:var(--muted);font-size:13px}
+  progress{width:100%;height:14px;border-radius:8px;overflow:hidden}
+  .file-info{display:flex;gap:12px;align-items:center;justify-content:space-between}
+  .small{font-size:13px;color:var(--muted)}
+  .danger{color:#fb7185}
+  footer{color:var(--muted);font-size:13px;text-align:center;margin-top:6px}
+  .meta{font-size:13px;color:var(--muted);margin-top:8px}
+  .ok-badge{background:rgba(52,211,153,0.12);padding:6px 8px;border-radius:8px;color:var(--good);font-weight:600}
+  .hidden{display:none}
+  @media(max-width:800px){.grid2{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>PDF P2P — Invia / Ricevi (1 PDF alla volta)</h1>
+        <p class="lead">Carica un PDF: verrà inviato al tuo amico via WebRTC. Il file ricevuto sostituirà il precedente.</p>
+      </div>
+    </header>
+
+    <section class="card">
+      <div class="grid2">
+        <div>
+          <label>Stato connessione</label>
+          <div id="connStatus" class="small">Non connesso</div>
+          <div style="height:8px"></div>
+
+          <label>Segnalazione (SDP) — flusso manuale</label>
+          <div class="muted small">1) Premi <b>Crea offerta</b> su un lato e copia l'SDP generato; 2) Incollalo all'altro lato e premi <b>Rispondi</b>; 3) Riporta la risposta indietro e premi <b>Imposta risposta</b>.</div>
+          <div style="height:8px"></div>
+
+          <div class="row" style="margin-bottom:8px">
+            <button id="createOffer" class="btn">Crea offerta</button>
+            <button id="createAnswer" class="btn ghost">Rispondi (da SDP remoto)</button>
+            <button id="setRemote" class="btn ghost">Imposta risposta</button>
+          </div>
+
+          <label for="sdpLocal">SDP locale</label>
+          <textarea id="sdpLocal" readonly placeholder="Qui apparirà l'offer/answer locale"></textarea>
+
+          <label for="sdpRemote">SDP remoto (incolla qui)</label>
+          <textarea id="sdpRemote" placeholder="Incolla qui l'offer/answer che ricevi dall'altro utente"></textarea>
+        </div>
+
+        <div>
+          <label>Invia un PDF (solo .pdf)</label>
+          <div id="dropArea" class="drop" tabindex="0">
+            Trascina un PDF qui oppure clicca per scegliere un file.<br><span class="muted">Un solo file alla volta; il file verrà inviato al peer connesso.</span>
+            <input id="fileInput" type="file" accept="application/pdf" class="hidden" />
+          </div>
+
+          <div style="height:12px"></div>
+          <div class="file-info">
+            <div>
+              <div class="small">File selezionato</div>
+              <div id="selectedName" class="muted">Nessun file</div>
+            </div>
+            <div>
+              <button id="sendBtn" class="btn" disabled>Invia PDF</button>
+            </div>
+          </div>
+
+          <div style="height:12px"></div>
+          <label>Progresso trasferimento</label>
+          <progress id="progress" value="0" max="100"></progress>
+          <div id="progressText" class="small muted">0%</div>
+
+          <div style="height:12px"></div>
+          <div class="meta">
+            <div>Ultimo file ricevuto: <span id="lastFileName" class="ok-badge">Nessuno</span></div>
+            <div id="lastFileMeta" class="small muted" style="margin-top:6px"></div>
+            <div style="height:8px"></div>
+            <a id="downloadLink" class="btn ghost hidden" download>Scarica PDF ricevuto</a>
+            <button id="clearBtn" class="btn ghost">Cancella locale</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card">
+      <label>Log</label>
+      <textarea id="log" readonly style="height:120px"></textarea>
+    </section>
+
+    <footer class="muted">Questo file è solo client-side. Lo scambio del segnale (SDP) va fatto manualmente tra i due partecipanti.</footer>
+  </div>
+
+<script>
+(async function(){
+  // Elementi UI
+  const createOfferBtn = document.getElementById('createOffer');
+  const createAnswerBtn = document.getElementById('createAnswer');
+  const setRemoteBtn = document.getElementById('setRemote');
+  const sdpLocalTA = document.getElementById('sdpLocal');
+  const sdpRemoteTA = document.getElementById('sdpRemote');
+  const connStatus = document.getElementById('connStatus');
+  const dropArea = document.getElementById('dropArea');
+  const fileInput = document.getElementById('fileInput');
+  const selectedName = document.getElementById('selectedName');
+  const sendBtn = document.getElementById('sendBtn');
+  const progress = document.getElementById('progress');
+  const progressText = document.getElementById('progressText');
+  const lastFileName = document.getElementById('lastFileName');
+  const lastFileMeta = document.getElementById('lastFileMeta');
+  const downloadLink = document.getElementById('downloadLink');
+  const clearBtn = document.getElementById('clearBtn');
+  const logTA = document.getElementById('log');
+
+  function log(...args){ console.log(...args); logTA.value += args.map(a=> (typeof a==='string'? a : JSON.stringify(a))).join(' ') + "\\n"; logTA.scrollTop = logTA.scrollHeight; }
+
+  // WebRTC
+  let pc = null;
+  let dc = null;
+  let isInitiator = false;
+
+  // File sending/receiving state
+  let fileToSend = null;
+  const CHUNK_SIZE = 64 * 1024; // 64KB
+  let receiveBuffer = [];
+  let expectedBytes = 0;
+  let receivedBytes = 0;
+  let incomingMeta = null;
+  let lastReceivedBlobUrl = null;
+
+  // Helper UI
+  function setConnStatus(text, color){
+    connStatus.textContent = text;
+    connStatus.style.color = color || '';
+  }
+
+  function resetTransferProgress(){
+    progress.value = 0;
+    progressText.textContent = '0%';
+  }
+
+  // Create peer connection
+  function createPeerConnection(){
+    pc = new RTCPeerConnection({
+      iceServers: [{urls: ["stun:stun.l.google.com:19302"]}]
+    });
+    setConnStatus('Peer creato — raccolta ICE in corso (se presente)...', 'var(--muted)');
+    // DataChannel handler for receiver side
+    pc.ondatachannel = (evt) => {
+      log('ondatachannel');
+      setupDataChannel(evt.channel);
+    };
+    pc.oniceconnectionstatechange = () => {
+      log('ICE state:', pc.iceConnectionState);
+      setConnStatus('ICE: ' + pc.iceConnectionState, pc.iceConnectionState === 'connected' ? 'var(--good)' : '');
+    };
+    pc.onicecandidate = (ev) => {
+      // we wait for complete ICE gathering before exporting SDP (handled where needed)
+      log('icecandidate event', ev.candidate);
+    };
+  }
+
+  function setupDataChannel(channel){
+    dc = channel;
+    dc.binaryType = 'arraybuffer';
+    log('DataChannel name', dc.label);
+    dc.onopen = () => {
+      log('DataChannel open');
+      setConnStatus('Connesso (DataChannel aperto)', 'var(--good)');
+      sendBtn.disabled = false;
+    };
+    dc.onclose = () => {
+      log('DataChannel closed');
+      setConnStatus('DataChannel chiuso', 'var(--muted)');
+      sendBtn.disabled = true;
+    };
+    dc.onerror = (e) => {
+      log('DataChannel error', e);
+    };
+    dc.onmessage = (ev) => {
+      if (typeof ev.data === 'string') {
+        // probably JSON meta or control msg
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'meta') {
+            // start new inbound file
+            incomingMeta = msg;
+            expectedBytes = msg.size;
+            receiveBuffer = [];
+            receivedBytes = 0;
+            log('Ricezione meta', msg);
+            progress.max = expectedBytes;
+            progress.value = 0;
+            progressText.textContent = '0%';
+          } else if (msg.type === 'done') {
+            assembleFileAndSave();
+          }
+        } catch (e) {
+          log('String message non-JSON:', ev.data);
+        }
+      } else {
+        // binary chunk
+        receiveBuffer.push(ev.data);
+        receivedBytes += ev.data.byteLength;
+        progress.value = receivedBytes;
+        const pct = Math.round((receivedBytes/expectedBytes)*100);
+        progressText.textContent = pct + '%';
+      }
+    };
+  }
+
+  // SDP helpers: wait for ICE gathering to complete before showing SDP to user
+  function waitForIceGatheringComplete(pc){
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      function checkState(){
+        if (pc.iceGatheringState === 'complete') {
+          pc.removeEventListener('icegatheringstatechange', checkState);
+          resolve();
+        }
+      }
+      pc.addEventListener('icegatheringstatechange', checkState);
+      // fallback timeout
+      setTimeout(resolve, 5000);
+    });
+  }
+
+  // Create Offer (initiator)
+  createOfferBtn.addEventListener('click', async ()=>{
+    isInitiator = true;
+    createPeerConnection();
+    // Create data channel for sending
+    const channel = pc.createDataChannel('file-channel');
+    setupDataChannel(channel);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    // wait ICE
+    await waitForIceGatheringComplete(pc);
+    // show SDP
+    sdpLocalTA.value = JSON.stringify(pc.localDescription);
+    log('Offer creato e SDP mostrato (copia e invia all\'altro).');
+  });
+
+  // Create Answer (the responder sets remote offer then crea answer)
+  createAnswerBtn.addEventListener('click', async ()=>{
+    const remote = sdpRemoteTA.value.trim();
+    if(!remote){ alert('Incolla l\'offer SDP remoto prima.'); return; }
+    try {
+      const remoteDesc = new RTCSessionDescription(JSON.parse(remote));
+      createPeerConnection();
+      await pc.setRemoteDescription(remoteDesc);
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      await waitForIceGatheringComplete(pc);
+      sdpLocalTA.value = JSON.stringify(pc.localDescription);
+      log('Answer creata e mostrata (copia e invia all\'offerer).');
+    } catch(e){
+      console.error(e);
+      alert('Errore nel creare la risposta: ' + e);
+    }
+  });
+
+  // Set Remote (for initiator to paste answer back)
+  setRemoteBtn.addEventListener('click', async ()=>{
+    const remote = sdpRemoteTA.value.trim();
+    if(!remote){ alert('Incolla l\'SDP remoto (answer) ricevuto dall\'altro utente.'); return; }
+    if(!pc){ alert('PeerConnection non creato. Chi crea l\'offerta deve prima creare l\'offer.'); return; }
+    try {
+      const remoteDesc = new RTCSessionDescription(JSON.parse(remote));
+      await pc.setRemoteDescription(remoteDesc);
+      log('Remote SDP impostato. In attesa DataChannel/apertura...');
+    } catch(e){
+      console.error(e);
+      alert('Errore impostando remote SDP: ' + e);
+    }
+  });
+
+  // File selection UI
+  dropArea.addEventListener('click', ()=> fileInput.click());
+  dropArea.addEventListener('dragover', (e)=>{ e.preventDefault(); dropArea.style.borderColor = 'rgba(255,255,255,0.12)'; });
+  dropArea.addEventListener('dragleave', ()=> dropArea.style.borderColor = '');
+  dropArea.addEventListener('drop', (e)=>{ e.preventDefault(); dropArea.style.borderColor = ''; const f = e.dataTransfer.files[0]; handleSelectedFile(f); });
+  fileInput.addEventListener('change', ()=> handleSelectedFile(fileInput.files[0]));
+
+  function handleSelectedFile(file){
+    if(!file) return;
+    if(file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')){
+      alert('Accetta solo file PDF (.pdf).');
+      return;
+    }
+    fileToSend = file;
+    selectedName.textContent = file.name + ' — ' + formatBytes(file.size);
+    sendBtn.disabled = !dc || dc.readyState !== 'open';
+  }
+
+  // Send button
+  sendBtn.addEventListener('click', async ()=>{
+    if(!fileToSend) { alert('Seleziona prima un PDF.'); return; }
+    if(!dc || dc.readyState !== 'open'){ alert('DataChannel non aperto o peer non connesso.'); return; }
+    // send meta
+    const meta = { type: 'meta', name: fileToSend.name, size: fileToSend.size, mime: fileToSend.type, time: new Date().toISOString() };
+    dc.send(JSON.stringify(meta));
+    log('Inizio invio file', meta);
+    // stream file in chunk
+    const stream = fileToSend.stream();
+    const reader = stream.getReader();
+    let sent = 0;
+    resetTransferProgress();
+    while(true){
+      const {done, value} = await reader.read();
+      if(done) break;
+      // value is Uint8Array
+      // ensure sending as ArrayBuffer
+      dc.send(value.buffer);
+      sent += value.byteLength;
+      progress.max = fileToSend.size;
+      progress.value = sent;
+      progressText.textContent = Math.round((sent/fileToSend.size)*100) + '%';
+    }
+    // send done
+    dc.send(JSON.stringify({type:'done'}));
+    log('Invio completato.');
+    alert('File inviato con successo!');
+  });
+
+  // Assemble received chunks into Blob
+  async function assembleFileAndSave(){
+    const received = new Blob(receiveBuffer, {type: incomingMeta.mime || 'application/pdf'});
+    // compute checksum sha256
+    const arrayBuf = await received.arrayBuffer();
+    let hashHex = '';
+    try {
+      const hash = await crypto.subtle.digest('SHA-256', arrayBuf);
+      hashHex = [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+    } catch(e){ console.warn('Impossibile calcolare hash', e); }
+    // revoke old url
+    if(lastReceivedBlobUrl) URL.revokeObjectURL(lastReceivedBlobUrl);
+    lastReceivedBlobUrl = URL.createObjectURL(received);
+    downloadLink.href = lastReceivedBlobUrl;
+    downloadLink.download = incomingMeta.name;
+    downloadLink.classList.remove('hidden');
+    lastFileName.textContent = incomingMeta.name;
+    lastFileMeta.innerHTML = `Dimensione: ${formatBytes(incomingMeta.size)} • Ricevuto: ${new Date().toLocaleString()}<br>SHA-256: <span class="muted">${hashHex || '—'}</span>`;
+    log('File assemblato e pronto per il download', incomingMeta.name);
+    // Reset receiving buffers
+    receiveBuffer = [];
+    expectedBytes = 0;
+    receivedBytes = 0;
+    incomingMeta = null;
+    progress.value = 0;
+    progressText.textContent = '0%';
+    alert('Hai ricevuto un nuovo PDF: puoi scaricarlo con "Scarica PDF ricevuto".');
+  }
+
+  // Clear local stored file
+  clearBtn.addEventListener('click', ()=>{
+    if(lastReceivedBlobUrl){ URL.revokeObjectURL(lastReceivedBlobUrl); lastReceivedBlobUrl = null; }
+    downloadLink.classList.add('hidden');
+    lastFileName.textContent = 'Nessuno';
+    lastFileMeta.textContent = '';
+    log('File locale cancellato.');
+  });
+
+  // Utility: format bytes
+  function formatBytes(bytes, decimals = 2) {
+    if (bytes === 0) return '0 B';
+    const k = 1024;
+    const dm = decimals < 0 ? 0 : decimals;
+    const sizes = ['B','KB','MB','GB','TB'];
+    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+  }
+
+  // Before unload cleanup
+  window.addEventListener('beforeunload', ()=> {
+    if(pc) pc.close();
+    if(lastReceivedBlobUrl) URL.revokeObjectURL(lastReceivedBlobUrl);
+  });
+
+  // Initial logs
+  log('Interfaccia pronta. Crea un\'offerta (uno dei due utenti) e scambiate gli SDP via copia/incolla.');
+})();
+</script>
+</body>
+</html>
